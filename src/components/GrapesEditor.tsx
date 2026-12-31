@@ -112,16 +112,22 @@ function injectTemplateThemeVars(editor: Editor | null, html: string, css: strin
     doc.head.insertBefore(style, doc.head.firstChild);
   }
 
-  // Preserve raw CSS rules (e.g. @layer, :where, @media (width >= ...), @font-face)
-  // that GrapesJS's CssParser drops, while letting GrapesJS Style Manager overrides win.
+  // Preserve raw CSS rules (e.g. :root, @media (prefers-color-scheme: dark), body theme, @layer, :where, @font-face)
+  // and boost `body` selectors to `html > body` so they beat GrapesJS's default `body { background-color: #fff }` reset.
+  const boostedCss = (css || '').replace(/(^|[},;\s])body(?=\s*[{,:])/gm, '$1html > body');
   const existingRaw = doc.getElementById('bs-raw-page-css');
   if (existingRaw) {
-    existingRaw.textContent = css || '';
-  } else if (css) {
+    existingRaw.textContent = boostedCss;
+  } else if (boostedCss) {
     const rawStyle = doc.createElement('style');
     rawStyle.id = 'bs-raw-page-css';
-    rawStyle.textContent = css;
-    doc.head.insertBefore(rawStyle, doc.head.firstChild);
+    rawStyle.textContent = boostedCss;
+    const brandStyle = doc.getElementById('bs-brand-kit');
+    if (brandStyle) {
+      doc.head.insertBefore(rawStyle, brandStyle);
+    } else {
+      doc.head.appendChild(rawStyle);
+    }
   }
 }
 

@@ -1,7 +1,9 @@
 import {
   CheckCircle2,
   Download,
+  Eye,
   Palette,
+  RefreshCw,
   ScanSearch,
   ShieldCheck,
   Wand2,
@@ -11,21 +13,31 @@ import { apiRequest } from '../lib/api.ts';
 import { CAPTURE_SAMPLES } from '../lib/captureSamples.ts';
 import { extractDesignFromMarkup } from '../lib/designExtractor.ts';
 import { buildStandaloneHtml, downloadExtensionBundle } from '../lib/exportSite.ts';
+import { TemplateThumb } from './TemplateThumb.tsx';
 import type {
   DesignExtractionResult,
+  RankedTemplate,
   TemplateRecord,
   UserProfile,
 } from '../shared/types.ts';
 
 interface CaptureStudioProps {
   user: UserProfile | null;
+  capturedTemplates: RankedTemplate[];
   onRequireAuth: () => void;
+  onPreview: (tpl: RankedTemplate) => void;
+  onUseTemplate: (tpl: RankedTemplate) => void;
+  onRefreshCaptured: () => void;
   onTemplateSaved: (tpl: TemplateRecord, openEditor: boolean) => void;
 }
 
 export function CaptureStudio({
   user,
+  capturedTemplates,
   onRequireAuth,
+  onPreview,
+  onUseTemplate,
+  onRefreshCaptured,
   onTemplateSaved,
 }: CaptureStudioProps) {
   const [sourceMode, setSourceMode] = useState<'sample' | 'paste'>('sample');
@@ -225,6 +237,92 @@ export function CaptureStudio({
           {downloadingExt ? 'Preparing ZIP…' : 'Download MV3 Extension'}
         </button>
       </div>
+
+      {/* Captured Templates Library */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-xl font-semibold text-[#111318]">
+              Your Captured Templates
+            </h2>
+            <p className="text-xs text-[#6B7280] mt-0.5">
+              Sections captured via the Chrome extension or Capture Studio, privately linked to your account.
+            </p>
+          </div>
+          {user && (
+            <button
+              type="button"
+              onClick={onRefreshCaptured}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#111318] bg-white border border-[#CBD2DC] hover:bg-[#F1F3F5] rounded-lg cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh
+            </button>
+          )}
+        </div>
+
+        {!user ? (
+          <div className="bg-white border border-[#E4E7EC] rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-sm text-[#525866]">
+              Sign in to view and edit templates captured with the Chrome extension.
+            </p>
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="px-4 py-2 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap cursor-pointer"
+            >
+              Sign in
+            </button>
+          </div>
+        ) : capturedTemplates.length === 0 ? (
+          <div className="bg-white border border-dashed border-[#CBD2DC] rounded-xl p-6 text-sm text-[#6B7280]">
+            No captured templates yet. Use the Chrome extension or Step 1 below to capture a section.
+          </div>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {capturedTemplates.map((tpl) => (
+              <article
+                key={tpl.id}
+                className="bg-white border border-[#E4E7EC] hover:border-[#CBD2DC] rounded-xl overflow-hidden flex flex-col transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() => onPreview(tpl)}
+                  className="block text-left w-full cursor-pointer relative overflow-hidden"
+                  aria-label={`Preview ${tpl.name}`}
+                >
+                  <TemplateThumb title={tpl.name} html={tpl.html} css={tpl.css} />
+                </button>
+                <div className="p-4 flex-1 flex flex-col">
+                  <h3 className="font-display text-base font-semibold text-[#111318] truncate">
+                    {tpl.name}
+                  </h3>
+                  <p className="text-xs text-[#6B7280] mt-1 truncate">
+                    {tpl.audience || 'Private Capture'}
+                  </p>
+                  <div className="mt-auto pt-4 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onUseTemplate(tpl)}
+                      className="flex-1 px-3 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
+                    >
+                      Edit Template
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPreview(tpl)}
+                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[#111318] bg-white border border-[#CBD2DC] hover:bg-[#F1F3F5] rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Preview
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Step 1: Source Picker & Explicit User Trigger (E1) */}
       <div className="grid lg:grid-cols-12 gap-6 items-start">

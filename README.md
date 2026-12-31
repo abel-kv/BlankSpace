@@ -8,6 +8,6 @@ Visual website builder with ranked template recommendations, AI discovery, visua
 
 1. Install dependencies:
    `npm install`
-2. Set `GEMINI_API_KEY` in `.env.local` (or `.env`) to your Gemini API key if using AI features
+2. Set `GEMINI_API_KEY` in `.env` to your Gemini API key if using AI features
 3. Run the app:
    `npm run dev`

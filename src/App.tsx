@@ -169,9 +169,12 @@ export default function App() {
   }, [loadSites]);
 
   const displayTemplates = useMemo(() => {
+    const builtinOnly = templates.filter((tpl) => tpl.source !== 'captured');
     const keys = Object.keys(aiOverrides);
-    if (keys.length === 0) return templates;
-    const pool = allTemplates.length > 0 ? allTemplates : templates;
+    if (keys.length === 0) return builtinOnly;
+    const pool = (allTemplates.length > 0 ? allTemplates : templates).filter(
+      (tpl) => tpl.source !== 'captured',
+    );
     const matched = pool
       .filter((tpl) => Boolean(aiOverrides[tpl.id]))
       .map((tpl) => {
@@ -183,8 +186,13 @@ export default function App() {
         };
       })
       .sort((a, b) => b.matchScore - a.matchScore);
-    return matched.length > 0 ? matched : templates;
+    return matched.length > 0 ? matched : builtinOnly;
   }, [templates, allTemplates, aiOverrides]);
+
+  const capturedTemplates = useMemo(
+    () => allTemplates.filter((tpl) => tpl.source === 'captured'),
+    [allTemplates],
+  );
 
   const openSiteInEditor = useCallback(async (site: SiteRecord) => {
     try {
@@ -420,7 +428,11 @@ export default function App() {
         {activeView === 'capture' && (
           <CaptureStudio
             user={user}
+            capturedTemplates={capturedTemplates}
             onRequireAuth={() => setAuthOpen(true)}
+            onPreview={(tpl) => setPreviewTemplate(tpl)}
+            onUseTemplate={(tpl) => void createSiteFromTemplate(tpl)}
+            onRefreshCaptured={() => void loadAllTemplates()}
             onTemplateSaved={(tpl, openEditor) => void handleCaptureSaved(tpl, openEditor)}
           />
         )}

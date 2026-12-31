@@ -504,7 +504,7 @@ async function startServer() {
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'AI recommendations require a GEMINI_API_KEY configured in Settings > Secrets. You can still rank templates using the work area and feature selectors above.',
+        error: 'AI recommendations require a GEMINI_API_KEY configured in .env. You can still rank templates using the work area and feature selectors above.',
       });
       return;
     }
@@ -523,16 +523,13 @@ async function startServer() {
     const validIds = new Set(catalog.map((c) => c.id));
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        store: false,
-        system_instruction: `You are the BlankSpace template recommender. First pick the single most accurate category from this exact list: ${JSON.stringify(validCategories)}. Then rank up to 6 templates from the provided catalog that genuinely match the user request (prefer templates in that exact category). Only return template IDs present in the catalog. Give each match a concise, practical one-sentence reason.`,
-        input: `User request: "${prompt}"\n\nAvailable templates:\n${JSON.stringify(catalog)}`,
-        generation_config: { thinking_level: 'low' },
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.5-flash-lite',
+        contents: `User request: "${prompt}"\n\nAvailable templates:\n${JSON.stringify(catalog)}`,
+        config: {
+          systemInstruction: `You are the BlankSpace template recommender. First pick the single most accurate category from this exact list: ${JSON.stringify(validCategories)}. Then rank up to 6 templates from the provided catalog that genuinely match the user request (prefer templates in that exact category). Only return template IDs present in the catalog. Give each match a concise, practical one-sentence reason.`,
+          responseMimeType: 'application/json',
+          responseSchema: {
             type: 'object',
             properties: {
               suggestedWorkArea: { type: 'string' },
@@ -555,7 +552,7 @@ async function startServer() {
         },
       });
 
-      const rawText = interaction.output_text?.trim() || '{}';
+      const rawText = response.text?.trim() || '{}';
       const parsed = JSON.parse(rawText) as {
         suggestedWorkArea?: string;
         suggestedFeatures?: string[];
