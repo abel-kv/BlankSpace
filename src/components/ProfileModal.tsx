@@ -15,8 +15,6 @@ interface ProfileModalProps {
   onSignedOut: () => void;
 }
 
-type ProfileTab = 'profile' | 'preferences' | 'security';
-
 export function ProfileModal({
   open,
   user,
@@ -28,7 +26,6 @@ export function ProfileModal({
   onUpdated,
   onSignedOut,
 }: ProfileModalProps) {
-  const [tab, setTab] = useState<ProfileTab>('profile');
   const [name, setName] = useState(user?.name || '');
   const [workArea, setWorkArea] = useState(user?.workArea || 'Small Business');
   const [features, setFeatures] = useState<string[]>(user?.requiredFeatures || []);
@@ -41,7 +38,6 @@ export function ProfileModal({
 
   useEffect(() => {
     if (open && user) {
-      setTab('profile');
       setName(user.name || '');
       setWorkArea(user.workArea || 'Small Business');
       setFeatures(Array.isArray(user.requiredFeatures) ? user.requiredFeatures : []);
@@ -70,7 +66,6 @@ export function ProfileModal({
 
     if (newPassword && newPassword !== confirmPassword) {
       setError('New password and confirmation do not match.');
-      setTab('security');
       return;
     }
 
@@ -208,37 +203,14 @@ export function ProfileModal({
           </div>
         </div>
 
-        {/* Section Tabs */}
-        <div className="px-6 pt-4 border-b border-[#E4E7EC] flex items-center gap-2 bg-[#FAFBFD]">
-          {(
-            [
-              { id: 'profile', label: 'Profile', Icon: User },
-              { id: 'preferences', label: 'Preferences', Icon: Sliders },
-              { id: 'security', label: 'Security', Icon: Shield },
-            ] as const
-          ).map(({ id, label, Icon }) => {
-            const active = tab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                  active
-                    ? 'border-[#1D4ED8] text-[#111318]'
-                    : 'border-transparent text-[#525866] hover:text-[#111318]'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#1D4ED8]' : 'text-[#6B7280]'}`} />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-
-        <form onSubmit={handleSave} className="p-6 space-y-5">
-          {tab === 'profile' && (
-            <div className="space-y-4">
+        <form onSubmit={handleSave} className="p-6 space-y-6">
+          {/* Account Details */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">
+              <User className="w-3.5 h-3.5" />
+              Account Details
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-[#111318] mb-1.5">
                   Full name
@@ -264,67 +236,75 @@ export function ProfileModal({
                 />
               </div>
             </div>
-          )}
+          </div>
 
-          {tab === 'preferences' && (
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-[#111318] mb-1.5">
-                  Default area of work
-                </label>
-                <select
-                  value={workArea}
-                  onChange={(e) => setWorkArea(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm border border-[#CBD2DC] rounded-lg bg-white focus:border-[#1D4ED8] focus:outline-none"
-                >
-                  {WORK_AREAS.map((area) => (
-                    <option key={area} value={area}>
-                      {area}
-                    </option>
-                  ))}
-                </select>
+          {/* Preferences */}
+          <div className="space-y-4 pt-5 border-t border-[#E4E7EC]">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#7C3AED]">
+              <Sliders className="w-3.5 h-3.5" />
+              Preferences
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-[#111318] mb-1.5">
+                Default area of work
+              </label>
+              <select
+                value={workArea}
+                onChange={(e) => setWorkArea(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm border border-[#CBD2DC] rounded-lg bg-white focus:border-[#1D4ED8] focus:outline-none"
+              >
+                {WORK_AREAS.map((area) => (
+                  <option key={area} value={area}>
+                    {area}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-sm font-medium text-[#111318]">
+                  Default required features ({features.length})
+                </p>
+                {features.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFeatures([])}
+                    className="text-xs font-medium text-[#525866] hover:text-[#111318] cursor-pointer"
+                  >
+                    Clear all
+                  </button>
+                )}
               </div>
-
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <p className="text-sm font-medium text-[#111318]">
-                    Default required features ({features.length})
-                  </p>
-                  {features.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {FEATURE_OPTIONS.map((feat) => {
+                  const selected = features.includes(feat);
+                  return (
                     <button
+                      key={feat}
                       type="button"
-                      onClick={() => setFeatures([])}
-                      className="text-xs font-medium text-[#525866] hover:text-[#111318] cursor-pointer"
+                      onClick={() => toggleFeature(feat)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8]'
+                          : 'bg-white border-[#E4E7EC] text-[#525866] hover:border-[#CBD2DC]'
+                      }`}
                     >
-                      Clear all
+                      {feat}
                     </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {FEATURE_OPTIONS.map((feat) => {
-                    const selected = features.includes(feat);
-                    return (
-                      <button
-                        key={feat}
-                        type="button"
-                        onClick={() => toggleFeature(feat)}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                          selected
-                            ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8]'
-                            : 'bg-white border-[#E4E7EC] text-[#525866] hover:border-[#CBD2DC]'
-                        }`}
-                      >
-                        {feat}
-                      </button>
-                    );
-                  })}
-                </div>
+                  );
+                })}
               </div>
             </div>
-          )}
+          </div>
 
-          {tab === 'security' && (
-            <div className="space-y-4">
+          {/* Security */}
+          <div className="space-y-4 pt-5 border-t border-[#E4E7EC]">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#059669]">
+              <Shield className="w-3.5 h-3.5" />
+              Security
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-[#111318] mb-1.5">
                   New password (optional)
@@ -365,7 +345,7 @@ export function ProfileModal({
                 </div>
               )}
             </div>
-          )}
+          </div>
 
           {error && (
             <p className="text-sm text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2">
