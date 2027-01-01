@@ -2,10 +2,12 @@ import {
   CheckCircle2,
   Download,
   Eye,
+  Globe,
   Palette,
   RefreshCw,
   ScanSearch,
   ShieldCheck,
+  Trash2,
   Wand2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -27,6 +29,7 @@ interface CaptureStudioProps {
   onRequireAuth: () => void;
   onPreview: (tpl: RankedTemplate) => void;
   onUseTemplate: (tpl: RankedTemplate) => void;
+  onDeleteCaptured: (tpl: RankedTemplate) => void;
   onRefreshCaptured: () => void;
   onTemplateSaved: (tpl: TemplateRecord, openEditor: boolean) => void;
 }
@@ -37,11 +40,14 @@ export function CaptureStudio({
   onRequireAuth,
   onPreview,
   onUseTemplate,
+  onDeleteCaptured,
   onRefreshCaptured,
   onTemplateSaved,
 }: CaptureStudioProps) {
-  const [sourceMode, setSourceMode] = useState<'sample' | 'paste'>('sample');
+  const [sourceMode, setSourceMode] = useState<'sample' | 'url' | 'paste'>('sample');
   const [selectedSampleId, setSelectedSampleId] = useState(CAPTURE_SAMPLES[0].id);
+  const [targetUrl, setTargetUrl] = useState('https://');
+  const [fetchingUrl, setFetchingUrl] = useState(false);
   const [customUrl, setCustomUrl] = useState('https://example.com/landing');
   const [customHtml, setCustomHtml] = useState(CAPTURE_SAMPLES[0].html);
   const [customCss, setCustomCss] = useState(CAPTURE_SAMPLES[0].css);
@@ -78,15 +84,52 @@ export function CaptureStudio({
       };
     }
     return {
-      name: 'Custom Pasted Markup',
+      name: captureName || (sourceMode === 'url' ? 'Website URL Capture' : 'Custom Pasted Markup'),
       url: customUrl || 'https://custom-reference.local',
       html: customHtml,
       css: customCss,
     };
-  }, [sourceMode, activeSample, customUrl, customHtml, customCss]);
+  }, [sourceMode, activeSample, customUrl, customHtml, customCss, captureName]);
+
+  const handleFetchUrl = async () => {
+    setError('');
+    setSavedResult(null);
+    const trimmed = targetUrl.trim();
+    if (!trimmed || trimmed === 'https://' || trimmed === 'http://') {
+      setError('Enter a valid website URL (e.g. https://example.com).');
+      return;
+    }
+    setFetchingUrl(true);
+    try {
+      const res = await apiRequest<{
+        title: string;
+        url: string;
+        html: string;
+        css: string;
+      }>('/api/extension/fetch-url', {
+        method: 'POST',
+        body: JSON.stringify({ url: trimmed }),
+      });
+      setCustomUrl(res.url);
+      setCustomHtml(res.html);
+      setCustomCss(res.css);
+      const result = extractDesignFromMarkup(res.title, res.url, res.html, res.css);
+      setExtraction(result);
+      setSelectedSectionId(result.sections[0]?.id ?? '');
+      setCaptureName(`${res.title} Capture`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not fetch website URL.');
+    } finally {
+      setFetchingUrl(false);
+    }
+  };
 
   // E1: Only analyze when the user explicitly clicks the button
   const handleAnalyze = () => {
+    if (sourceMode === 'url') {
+      void handleFetchUrl();
+      return;
+    }
     setError('');
     setSavedResult(null);
     if (!activeSource.html.trim()) {
@@ -214,11 +257,18 @@ export function CaptureStudio({
 
   return (
     <main className="max-w-[1320px] mx-auto px-4 sm:px-6 py-10 space-y-8">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-[#E4E7EC]">
+      <div
+        className="flex flex-col md:flex-row md:items-end justify-between gap-6 p-6 sm:p-8 rounded-2xl border border-[#DCE3EE]"
+        style={{
+          background:
+            'linear-gradient(135deg, #EEF4FF 0%, #FFFFFF 55%, #ECFDF5 100%)',
+        }}
+      >
         <div className="space-y-2 max-w-2xl">
-          <p className="text-sm font-medium text-[#1D4ED8]">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 border border-[#DBEAFE] text-xs font-semibold text-[#1D4ED8]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
             Chrome Extension Capture Studio
-          </p>
+          </span>
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#111318]">
             Extract design tokens and convert sections into GrapesJS templates
           </h1>
@@ -231,11 +281,65 @@ export function CaptureStudio({
           type="button"
           disabled={downloadingExt}
           onClick={() => void handleDownloadExtension()}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-[#111318] bg-white border border-[#CBD2DC] hover:bg-[#F1F3F5] rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white rounded-lg whitespace-nowrap shrink-0 cursor-pointer shadow-md hover:opacity-95 transition-all"
+          style={{
+            background: 'linear-gradient(135deg, #1D4ED8 0%, #4F46E5 100%)',
+          }}
         >
           <Download className="w-4 h-4" />
           {downloadingExt ? 'Preparing ZIP…' : 'Download MV3 Extension'}
         </button>
+      </div>
+
+      {/* Interactive 3-Step Visual Pipeline Bar */}
+      <div className="grid sm:grid-cols-3 gap-3">
+        {[
+          {
+            step: '01',
+            title: 'Pick or Paste Source',
+            desc: 'Use the Chrome extension on any live page or paste HTML/CSS below.',
+            active: true,
+            color: '#1D4ED8',
+          },
+          {
+            step: '02',
+            title: 'Extract & Sanitize DNA',
+            desc: 'Strips scripts & handlers while extracting palette, fonts & components.',
+            active: Boolean(extraction),
+            color: '#7C3AED',
+          },
+          {
+            step: '03',
+            title: 'Save & Edit in Studio',
+            desc: 'Stores privately in your library ready for GrapesJS visual editing.',
+            active: Boolean(savedResult) || capturedTemplates.length > 0,
+            color: '#059669',
+          },
+        ].map((item) => (
+          <div
+            key={item.step}
+            className={`p-4 rounded-xl border transition-colors ${
+              item.active
+                ? 'bg-white border-[#CBD2DC] shadow-xs'
+                : 'bg-[#FAFBFD] border-[#E4E7EC]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span
+                className="font-mono text-xs font-bold"
+                style={{ color: item.color }}
+              >
+                STEP {item.step}
+              </span>
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: item.active ? item.color : '#CBD2DC' }}
+              />
+            </div>
+            <div className="font-display text-sm font-bold text-[#111318]">{item.title}</div>
+            <p className="text-xs text-[#525866] mt-0.5 leading-relaxed">{item.desc}</p>
+          </div>
+        ))}
       </div>
 
       {/* Captured Templates Library */}
@@ -283,7 +387,7 @@ export function CaptureStudio({
             {capturedTemplates.map((tpl) => (
               <article
                 key={tpl.id}
-                className="bg-white border border-[#E4E7EC] hover:border-[#CBD2DC] rounded-xl overflow-hidden flex flex-col transition-colors"
+                className="group bg-white border border-[#E4E7EC] hover:border-[#93C5FD] rounded-xl overflow-hidden flex flex-col transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_36px_-24px_rgba(17,19,24,0.22)]"
               >
                 <button
                   type="button"
@@ -291,6 +395,16 @@ export function CaptureStudio({
                   className="block text-left w-full cursor-pointer relative overflow-hidden"
                   aria-label={`Preview ${tpl.name}`}
                 >
+                  <div className="bg-[#FAFBFD] border-b border-[#E4E7EC] px-3 py-1.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#E4E7EC] group-hover:bg-[#F87171] transition-colors" />
+                      <span className="w-2 h-2 rounded-full bg-[#E4E7EC] group-hover:bg-[#FBBF24] transition-colors" />
+                      <span className="w-2 h-2 rounded-full bg-[#E4E7EC] group-hover:bg-[#34D399] transition-colors" />
+                    </div>
+                    <span className="font-mono text-[10px] text-[#6B7280] truncate">
+                      captured-section.html
+                    </span>
+                  </div>
                   <TemplateThumb title={tpl.name} html={tpl.html} css={tpl.css} />
                 </button>
                 <div className="p-4 flex-1 flex flex-col">
@@ -315,6 +429,15 @@ export function CaptureStudio({
                     >
                       <Eye className="w-3.5 h-3.5" />
                       Preview
+                    </button>
+                    <button
+                      type="button"
+                      title="Remove captured template"
+                      aria-label={`Remove ${tpl.name}`}
+                      onClick={() => onDeleteCaptured(tpl)}
+                      className="inline-flex items-center justify-center p-2 text-xs font-medium text-[#B91C1C] bg-white border border-[#FECACA] hover:bg-[#FEF2F2] rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -343,7 +466,22 @@ export function CaptureStudio({
                   sourceMode === 'sample' ? 'bg-white text-[#111318] shadow-xs' : 'text-[#525866]'
                 }`}
               >
-                Sample Page
+                Sample
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSourceMode('url');
+                  setCustomHtml('');
+                  setCustomCss('');
+                  setExtraction(null);
+                  setSavedResult(null);
+                }}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
+                  sourceMode === 'url' ? 'bg-white text-[#111318] shadow-xs' : 'text-[#525866]'
+                }`}
+              >
+                Website URL
               </button>
               <button
                 type="button"
@@ -388,6 +526,47 @@ export function CaptureStudio({
                   </button>
                 );
               })}
+            </div>
+          ) : sourceMode === 'url' ? (
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="capture-target-url" className="block text-xs font-medium text-[#111318] mb-1">
+                  Enter website URL to extract template
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="capture-target-url"
+                    type="url"
+                    value={targetUrl}
+                    onChange={(e) => setTargetUrl(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleFetchUrl();
+                      }
+                    }}
+                    placeholder="https://example.com"
+                    className="flex-1 px-3 py-2 text-xs font-mono border border-[#CBD2DC] rounded-lg focus:border-[#1D4ED8] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={fetchingUrl}
+                    onClick={() => void handleFetchUrl()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 rounded-lg whitespace-nowrap cursor-pointer"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    {fetchingUrl ? 'Fetching…' : 'Fetch'}
+                  </button>
+                </div>
+                <p className="text-[11px] text-[#6B7280] mt-1.5">
+                  Fetches public HTML &amp; stylesheets, strips scripts/handlers, and extracts design tokens.
+                </p>
+              </div>
+              {extraction && (
+                <div className="p-3 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs text-[#065F46]">
+                  Extracted <strong>{captureName || extraction.sourceUrl}</strong> ({extraction.sections.length} section{extraction.sections.length === 1 ? '' : 's'}). Review Step 02 &amp; save in Step 03.
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">

@@ -484,12 +484,20 @@ async function startServer() {
     res.json({ template: updated });
   });
 
-  app.delete('/api/templates/:id', requireAdmin, (req, res) => {
-    const ok = store.deleteTemplate(req.params.id);
-    if (!ok) {
+  app.delete('/api/templates/:id', (req, res) => {
+    const existing = store.getTemplateById(req.params.id);
+    if (!existing) {
       res.status(404).json({ error: 'Template not found.' });
       return;
     }
+    const isOwner = Boolean(
+      req.user && existing.source === 'captured' && existing.ownerId === req.user.id,
+    );
+    if (!req.admin && !isOwner) {
+      res.status(403).json({ error: 'Not authorized to delete this template.' });
+      return;
+    }
+    store.deleteTemplate(req.params.id);
     res.json({ ok: true });
   });
 
@@ -849,6 +857,148 @@ async function startServer() {
     next();
   });
 
+  app.post('/api/extension/fetch-url', async (req, res) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!rawUrl) {
+      res.status(400).json({ error: 'Please enter a website URL.' });
+      return;
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+    } catch {
+      res.status(400).json({ error: 'Invalid URL format.' });
+      return;
+    }
+
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      res.status(400).json({ error: 'Only HTTP and HTTPS URLs are supported.' });
+      return;
+    }
+
+    const host = parsedUrl.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      host.endsWith('.local')
+    ) {
+      res.status(400).json({ error: 'Private or local network URLs cannot be fetched.' });
+      return;
+    }
+
+    try {
+      const pageRes = await fetch(parsedUrl.href, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!pageRes.ok) {
+        res.status(502).json({ error: `Target site returned HTTP ${pageRes.status}.` });
+        return;
+      }
+
+      const rawPage = await pageRes.text();
+      const titleMatch = rawPage.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : parsedUrl.hostname;
+
+      const bodyMatch = rawPage.match(/<body([^>]*)>([\s\S]*?)<\/body>/i);
+      const bodyAttrs = bodyMatch?.[1] || '';
+      const bodyClassMatch = bodyAttrs.match(/class=(["'])([^"']+)\1/i);
+      let bodyHtml = bodyMatch ? bodyMatch[2] : rawPage;
+      if (bodyClassMatch?.[2]) {
+        bodyHtml = `<div class="${bodyClassMatch[2]}">${bodyHtml}</div>`;
+      }
+
+      // Resolve relative src/href/poster attributes to absolute URLs
+      bodyHtml = bodyHtml.replace(
+        /\b(src|href|poster)=(["'])([^"']+)\2/gi,
+        (full, attr, quote, val) => {
+          if (
+            val.startsWith('#') ||
+            val.startsWith('data:') ||
+            val.startsWith('mailto:') ||
+            val.startsWith('tel:') ||
+            /^https?:\/\//i.test(val)
+          ) {
+            return full;
+          }
+          try {
+            return `${attr}=${quote}${new URL(val, parsedUrl.href).href}${quote}`;
+          } catch {
+            return full;
+          }
+        },
+      );
+
+      // Extract inline <style> blocks
+      const cssParts: string[] = [];
+      const styleRegex = /<style[^>]*>([\s\S]*?)<\/style>/gi;
+      let sm: RegExpExecArray | null;
+      while ((sm = styleRegex.exec(rawPage)) !== null) {
+        if (sm[1].trim()) cssParts.push(sm[1]);
+      }
+
+      // Fetch up to 8 linked stylesheets (skipping consent/ad scripts)
+      const linkHrefs: string[] = [];
+      const linkRegex = /<link[^>]+rel=["'][^"']*stylesheet[^"']*["'][^>]*>/gi;
+      let lm: RegExpExecArray | null;
+      while ((lm = linkRegex.exec(rawPage)) !== null && linkHrefs.length < 8) {
+        const hrefMatch = lm[0].match(/href=(["'])([^"']+)\1/i);
+        if (hrefMatch?.[2] && !/snigel|onetrust|cookiebot|doubleclick|googlesyndication/i.test(hrefMatch[2])) {
+          try {
+            linkHrefs.push(new URL(hrefMatch[2], parsedUrl.href).href);
+          } catch {
+            // ignore invalid stylesheet URL
+          }
+        }
+      }
+
+      const fetchedCss = await Promise.all(
+        linkHrefs.map(async (cssUrl) => {
+          try {
+            const cr = await fetch(cssUrl, { signal: AbortSignal.timeout(5000) });
+            if (!cr.ok) return '';
+            const text = await cr.text();
+            return text.slice(0, 150000);
+          } catch {
+            return '';
+          }
+        }),
+      );
+      for (const c of fetchedCss) {
+        if (c) cssParts.push(c);
+      }
+
+      const combinedCss = cssParts.join('\n').slice(0, 400000);
+      const report = sanitizeMarkup(bodyHtml, combinedCss);
+
+      res.json({
+        title,
+        url: parsedUrl.href,
+        html: report.html,
+        css: report.css,
+        sanitizationSummary: {
+          removedScripts: report.removedScripts,
+          removedHandlers: report.removedHandlers,
+          strippedFormValues: report.strippedFormValues,
+        },
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? `Failed to fetch URL: ${err.message}` : 'Failed to fetch URL.',
+      });
+    }
+  });
+
   app.post('/api/extension/capture', requireAuth, (req, res) => {
     const {
       name,
@@ -904,9 +1054,29 @@ async function startServer() {
     });
   });
 
-  // --- Admin Users Overview (F7) ---
+  // --- Admin Users & Sites Overview (F7) ---
   app.get('/api/admin/users', requireAdmin, (_req, res) => {
     res.json({ users: store.listUsers() });
+  });
+
+  app.get('/api/admin/sites', requireAdmin, (_req, res) => {
+    const userMap = new Map(store.listUsers().map((u) => [u.id, u]));
+    const sites = store.listAllSites().map((s) => {
+      const owner = userMap.get(s.userId);
+      return {
+        id: s.id,
+        name: s.name,
+        subdomain: s.subdomain,
+        status: s.status,
+        categoryName: s.categoryName,
+        userId: s.userId,
+        ownerName: owner?.name || (s.userId === 'user-admin' ? 'Admin' : s.userId),
+        ownerEmail: owner?.email || '',
+        updatedAt: s.updatedAt,
+        publishedAt: s.publishedAt,
+      };
+    });
+    res.json({ sites });
   });
 
   // --- Theme Presets, Media Library & Direct Hosting Deploy ---

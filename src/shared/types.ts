@@ -175,7 +175,7 @@ export interface DesignExtractionResult {
   };
 }
 
-export type AppView = 'discover' | 'sites' | 'capture' | 'editor';
+export type AppView = 'landing' | 'discover' | 'sites' | 'capture' | 'about' | 'editor';
 
 export const WORK_AREAS = [
   'Small Business',

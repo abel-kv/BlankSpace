@@ -4,11 +4,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AboutContactView } from './components/AboutContactView.tsx';
 import { AdminPortal } from './components/AdminPortal.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { CaptureStudio } from './components/CaptureStudio.tsx';
 import { DiscoverView } from './components/DiscoverView.tsx';
 import { GrapesEditor } from './components/GrapesEditor.tsx';
+import { LandingView } from './components/LandingView.tsx';
 import { ProfileModal } from './components/ProfileModal.tsx';
 import { SitesView, type SiteListItem } from './components/SitesView.tsx';
 import { TemplatePreviewModal } from './components/TemplatePreviewModal.tsx';
@@ -30,7 +32,7 @@ export default function App() {
     () => typeof window !== 'undefined' && /^\/admin\/?$/.test(window.location.pathname),
   );
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [activeView, setActiveView] = useState<AppView>('discover');
+  const [activeView, setActiveView] = useState<AppView>('landing');
 
   useEffect(() => {
     const onPop = () => {
@@ -165,6 +167,22 @@ export default function App() {
   }, [loadAllTemplates, user?.id, user?.role]);
 
   useEffect(() => {
+    if (activeView !== 'capture') return;
+    void loadAllTemplates();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadAllTemplates();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [activeView, loadAllTemplates]);
+
+  useEffect(() => {
     void loadSites();
   }, [loadSites]);
 
@@ -192,6 +210,14 @@ export default function App() {
   const capturedTemplates = useMemo(
     () => allTemplates.filter((tpl) => tpl.source === 'captured'),
     [allTemplates],
+  );
+
+  const landingTemplates = useMemo(
+    () =>
+      (allTemplates.length > 0 ? allTemplates : templates).filter(
+        (tpl) => tpl.source !== 'captured',
+      ),
+    [allTemplates, templates],
   );
 
   const openSiteInEditor = useCallback(async (site: SiteRecord) => {
@@ -312,6 +338,16 @@ export default function App() {
     );
   };
 
+  const handleDeleteCaptured = async (tpl: RankedTemplate) => {
+    try {
+      await apiRequest(`/api/templates/${tpl.id}`, { method: 'DELETE' });
+      await loadAllTemplates();
+      notify(`Removed "${tpl.name}".`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not remove captured template.');
+    }
+  };
+
   const handleCaptureSaved = async (tpl: TemplateRecord, openEditor: boolean) => {
     void loadTemplates();
     void loadAllTemplates();
@@ -363,6 +399,32 @@ export default function App() {
       />
 
       <div className="flex-1">
+        {activeView === 'landing' && (
+          <LandingView
+            templates={landingTemplates}
+            areaCounts={areaCounts}
+            totalCount={totalCount}
+            loading={templatesLoading}
+            onBrowseTemplates={(preset) => {
+              setAiOverrides({});
+              setAiSummary(null);
+              setIncludeRelated(false);
+              if (preset?.workArea !== undefined) {
+                setWorkArea(preset.workArea);
+              }
+              if (preset?.features !== undefined) {
+                setSelectedFeatures(preset.features);
+              }
+              setActiveView('discover');
+            }}
+            onCreateBlank={() => void handleCreateBlankSite()}
+            onOpenCapture={() => setActiveView('capture')}
+            onOpenSites={() => setActiveView('sites')}
+            onPreviewTemplate={(tpl) => setPreviewTemplate(tpl)}
+            onUseTemplate={(tpl) => void createSiteFromTemplate(tpl)}
+          />
+        )}
+
         {activeView === 'discover' && (
           <DiscoverView
             templates={displayTemplates}
@@ -432,37 +494,113 @@ export default function App() {
             onRequireAuth={() => setAuthOpen(true)}
             onPreview={(tpl) => setPreviewTemplate(tpl)}
             onUseTemplate={(tpl) => void createSiteFromTemplate(tpl)}
+            onDeleteCaptured={(tpl) => void handleDeleteCaptured(tpl)}
             onRefreshCaptured={() => void loadAllTemplates()}
             onTemplateSaved={(tpl, openEditor) => void handleCaptureSaved(tpl, openEditor)}
           />
         )}
+
+        {activeView === 'about' && (
+          <AboutContactView
+            totalTemplates={totalCount || landingTemplates.length}
+            onBrowseTemplates={() => setActiveView('discover')}
+            onOpenCapture={() => setActiveView('capture')}
+          />
+        )}
       </div>
 
-      <footer className="border-t border-[#E4E7EC] bg-white mt-16">
-        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6B7280]">
-          <span>BlankSpace · Visual website builder with GrapesJS &amp; DesignMirror-based section capture</span>
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => setActiveView('discover')}
-              className="hover:text-[#111318] cursor-pointer"
-            >
-              Templates
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('capture')}
-              className="hover:text-[#111318] cursor-pointer"
-            >
-              Extension Studio
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('sites')}
-              className="hover:text-[#111318] cursor-pointer"
-            >
-              My Sites
-            </button>
+      <footer className="bg-[#0D1016] text-white border-t border-[#1E293B]">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-14">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-10 pb-10 border-b border-white/10">
+            <div className="lg:col-span-5 space-y-3">
+              <button
+                type="button"
+                onClick={() => setActiveView('landing')}
+                className="font-display text-xl font-bold tracking-tight text-white hover:text-[#93C5FD] transition-colors cursor-pointer"
+              >
+                BlankSpace
+              </button>
+              <p className="text-sm text-[#94A3B8] leading-relaxed max-w-sm">
+                Visual website builder powered by GrapesJS, DesignMirror section capture, global Brand Kits, and instant static hosting exports.
+              </p>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-mono text-[#CBD5E1]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#34D399]" />
+                {totalCount > 0 ? `${totalCount} templates ready` : 'Studio ready'}
+              </div>
+            </div>
+
+            <div className="lg:col-span-2 space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#94A3B8]">
+                Workspace
+              </h3>
+              <ul className="space-y-2 text-sm text-[#CBD5E1]">
+                <li>
+                  <button type="button" onClick={() => setActiveView('landing')} className="hover:text-white cursor-pointer">
+                    Home
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => setActiveView('discover')} className="hover:text-white cursor-pointer">
+                    Templates
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => setActiveView('sites')} className="hover:text-white cursor-pointer">
+                    My Sites
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => setActiveView('capture')} className="hover:text-white cursor-pointer">
+                    Capture Studio
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => setActiveView('about')} className="hover:text-white cursor-pointer">
+                    About &amp; Contact
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            <div className="lg:col-span-3 space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#94A3B8]">
+                Capabilities
+              </h3>
+              <ul className="space-y-2 text-sm text-[#94A3B8]">
+                <li>GrapesJS Drag &amp; Drop Canvas</li>
+                <li>DesignMirror Chrome Capture</li>
+                <li>Global Brand Kit &amp; Themes</li>
+                <li>GitHub Pages, Netlify &amp; Vercel</li>
+              </ul>
+            </div>
+
+            <div className="lg:col-span-2 space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#94A3B8]">
+                Start Building
+              </h3>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('discover')}
+                  className="px-3.5 py-2 text-xs font-semibold text-white rounded-lg text-center cursor-pointer hover:opacity-95 transition-opacity"
+                  style={{ background: 'linear-gradient(135deg, #2563EB 0%, #4F46E5 100%)' }}
+                >
+                  Explore Templates
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCreateBlankSite()}
+                  className="px-3.5 py-2 text-xs font-semibold text-[#E2E8F0] bg-white/10 hover:bg-white/15 border border-white/10 rounded-lg text-center cursor-pointer transition-colors"
+                >
+                  New Blank Site
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#64748B]">
+            <span>© {new Date().getFullYear()} BlankSpace Studio</span>
+            <span className="font-mono">HTML5 · CSS3 · GrapesJS · DesignMirror</span>
           </div>
         </div>
       </footer>
@@ -489,11 +627,21 @@ export default function App() {
           setPendingTemplate(null);
         }}
         onAuthenticated={(u) => void handleAuthenticated(u)}
+        onAdminAuthenticated={() => {
+          setAuthOpen(false);
+          setPendingTemplate(null);
+          window.history.pushState({}, '', '/admin');
+          setIsAdminRoute(true);
+        }}
       />
 
       <ProfileModal
         open={profileOpen}
         user={user}
+        sitesCount={sites.length}
+        publishedCount={sites.filter((s) => s.status === 'published').length}
+        capturedCount={capturedTemplates.length}
+        onNavigate={(view) => setActiveView(view)}
         onClose={() => setProfileOpen(false)}
         onUpdated={(u) => {
           setUser(u);

@@ -1,5 +1,5 @@
-import { PenLine, Plus, Trash2, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { CheckCircle2, ExternalLink, FolderKanban, Globe, Layers, PenLine, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { apiRequest } from '../lib/api.ts';
 import {
   FEATURE_OPTIONS,
@@ -15,7 +15,20 @@ interface AdminViewProps {
   onRefreshData: () => void;
 }
 
-type AdminTab = 'templates' | 'categories' | 'users';
+type AdminTab = 'templates' | 'sites' | 'categories' | 'users';
+
+interface AdminSiteSummary {
+  id: string;
+  name: string;
+  subdomain: string;
+  status: 'draft' | 'published';
+  categoryName: string;
+  userId: string;
+  ownerName: string;
+  ownerEmail: string;
+  updatedAt: string;
+  publishedAt: string | null;
+}
 
 export function AdminView({
   adminToken,
@@ -25,6 +38,11 @@ export function AdminView({
 }: AdminViewProps) {
   const [tab, setTab] = useState<AdminTab>('templates');
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [adminSites, setAdminSites] = useState<AdminSiteSummary[]>([]);
+  const [siteQuery, setSiteQuery] = useState('');
+  const [siteStatusFilter, setSiteStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
+  const [tplQuery, setTplQuery] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'builtin' | 'captured'>('all');
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<RankedTemplate | null>(null);
 
@@ -46,12 +64,41 @@ export function AdminView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (tab === 'users') {
-      apiRequest<{ users: UserProfile[] }>('/api/admin/users', { tokenOverride: adminToken })
-        .then((res) => setUsers(res.users))
-        .catch(() => setUsers([]));
-    }
-  }, [tab, adminToken]);
+    apiRequest<{ users: UserProfile[] }>('/api/admin/users', { tokenOverride: adminToken })
+      .then((res) => setUsers(res.users))
+      .catch(() => setUsers([]));
+    apiRequest<{ sites: AdminSiteSummary[] }>('/api/admin/sites', { tokenOverride: adminToken })
+      .then((res) => setAdminSites(res.sites))
+      .catch(() => setAdminSites([]));
+  }, [tab, adminToken, templates.length]);
+
+  const filteredTemplates = useMemo(() => {
+    const q = tplQuery.trim().toLowerCase();
+    return templates.filter((t) => {
+      if (sourceFilter !== 'all' && t.source !== sourceFilter) return false;
+      if (!q) return true;
+      return `${t.name} ${t.categoryName} ${t.tags.join(' ')}`.toLowerCase().includes(q);
+    });
+  }, [templates, tplQuery, sourceFilter]);
+
+  const filteredSites = useMemo(() => {
+    const q = siteQuery.trim().toLowerCase();
+    return adminSites.filter((s) => {
+      if (siteStatusFilter !== 'all' && s.status !== siteStatusFilter) return false;
+      if (!q) return true;
+      return `${s.name} ${s.subdomain} ${s.ownerName} ${s.ownerEmail}`.toLowerCase().includes(q);
+    });
+  }, [adminSites, siteQuery, siteStatusFilter]);
+
+  const publishedSitesCount = useMemo(
+    () => adminSites.filter((s) => s.status === 'published').length,
+    [adminSites],
+  );
+  const draftSitesCount = adminSites.length - publishedSitesCount;
+  const capturedCount = useMemo(
+    () => templates.filter((t) => t.source === 'captured').length,
+    [templates],
+  );
 
   const openNewTemplate = () => {
     setEditing(null);
@@ -158,9 +205,19 @@ export function AdminView({
   };
 
   return (
-    <main className="max-w-[1320px] mx-auto px-4 sm:px-6 py-10 space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#E4E7EC]">
+    <main className="max-w-[1320px] mx-auto px-4 sm:px-6 py-10 space-y-8">
+      {/* Studio Console Banner */}
+      <div
+        className="flex flex-wrap items-end justify-between gap-4 p-6 sm:p-8 rounded-2xl border border-[#DCE3EE]"
+        style={{
+          background:
+            'linear-gradient(135deg, #EEF4FF 0%, #FFFFFF 55%, #F3EFFF 100%)',
+        }}
+      >
         <div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#1D4ED8] mb-1">
+            Platform Control
+          </span>
           <h1 className="font-display text-3xl font-bold text-[#111318]">
             Admin Console
           </h1>
@@ -169,21 +226,24 @@ export function AdminView({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1 p-1 bg-[#F1F3F5] rounded-lg">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1 p-1 bg-white/90 border border-[#DCE3EE] rounded-xl">
             {(
               [
                 { id: 'templates', label: `Templates (${templates.length})` },
+                { id: 'sites', label: `Sites (${adminSites.length})` },
                 { id: 'categories', label: `Categories (${categories.length})` },
-                { id: 'users', label: 'Users' },
+                { id: 'users', label: `Users (${users.length})` },
               ] as const
             ).map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
-                  tab === item.id ? 'bg-white text-[#111318] shadow-xs' : 'text-[#525866]'
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap transition-all ${
+                  tab === item.id
+                    ? 'bg-[#111318] text-white shadow-xs'
+                    : 'text-[#525866] hover:text-[#111318]'
                 }`}
               >
                 {item.label}
@@ -195,7 +255,10 @@ export function AdminView({
             <button
               type="button"
               onClick={openNewTemplate}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white rounded-lg cursor-pointer whitespace-nowrap shadow-xs hover:opacity-95 transition-opacity"
+              style={{
+                background: 'linear-gradient(135deg, #1D4ED8 0%, #4F46E5 100%)',
+              }}
             >
               <Plus className="w-4 h-4" />
               Add Template
@@ -204,31 +267,164 @@ export function AdminView({
         </div>
       </div>
 
+      {/* Interactive KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <button
+          type="button"
+          onClick={() => {
+            setTab('templates');
+            setSourceFilter('all');
+          }}
+          className="text-left p-5 rounded-2xl bg-white border border-[#E4E7EC] hover:border-[#93C5FD] transition-all cursor-pointer space-y-2"
+        >
+          <div className="flex items-center justify-between text-xs text-[#6B7280]">
+            <span>Total Templates</span>
+            <Layers className="w-4 h-4 text-[#1D4ED8]" />
+          </div>
+          <div className="font-display text-3xl font-bold text-[#111318] tabular-nums">
+            {templates.length}
+          </div>
+          <div className="text-xs text-[#525866]">{capturedCount} private captures</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setTab('sites');
+            setSiteStatusFilter('published');
+          }}
+          className="text-left p-5 rounded-2xl bg-white border border-[#E4E7EC] hover:border-[#6EE7B7] transition-all cursor-pointer space-y-2"
+        >
+          <div className="flex items-center justify-between text-xs text-[#6B7280]">
+            <span>Published Websites</span>
+            <CheckCircle2 className="w-4 h-4 text-[#059669]" />
+          </div>
+          <div className="font-display text-3xl font-bold text-[#059669] tabular-nums">
+            {publishedSitesCount}
+            <span className="text-base font-medium text-[#6B7280]"> / {adminSites.length}</span>
+          </div>
+          <div className="text-xs text-[#525866]">
+            {draftSitesCount} drafts unpublished
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab('categories')}
+          className="text-left p-5 rounded-2xl bg-white border border-[#E4E7EC] hover:border-[#C4B5FD] transition-all cursor-pointer space-y-2"
+        >
+          <div className="flex items-center justify-between text-xs text-[#6B7280]">
+            <span>Work Areas</span>
+            <FolderKanban className="w-4 h-4 text-[#7C3AED]" />
+          </div>
+          <div className="font-display text-3xl font-bold text-[#7C3AED] tabular-nums">
+            {categories.length}
+          </div>
+          <div className="text-xs text-[#525866]">Active taxonomy groups</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab('users')}
+          className="text-left p-5 rounded-2xl bg-white border border-[#E4E7EC] hover:border-[#FCD34D] transition-all cursor-pointer space-y-2"
+        >
+          <div className="flex items-center justify-between text-xs text-[#6B7280]">
+            <span>Registered Users</span>
+            <Users className="w-4 h-4 text-[#D97706]" />
+          </div>
+          <div className="font-display text-3xl font-bold text-[#D97706] tabular-nums">
+            {users.length}
+          </div>
+          <div className="text-xs text-[#525866]">View creator accounts</div>
+        </button>
+      </div>
+
       {/* Templates Table (F7) */}
       {tab === 'templates' && (
-        <div className="bg-white border border-[#E4E7EC] rounded-xl overflow-x-auto">
-          <table className="w-full text-left text-sm min-w-[720px]">
-            <thead className="border-b border-[#E4E7EC] bg-[#F8F9FA] text-xs font-medium text-[#525866]">
-              <tr>
-                <th className="py-3 px-4">Template</th>
-                <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">Source</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Tags</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F1F3F5]">
-              {templates.map((tpl) => (
-                <tr key={tpl.id} className="hover:bg-[#F8F9FA]/70">
-                  <td className="py-3 px-4 font-medium text-[#111318]">{tpl.name}</td>
-                  <td className="py-3 px-4 text-[#525866]">{tpl.categoryName}</td>
-                  <td className="py-3 px-4 text-[#525866]">
-                    {tpl.source === 'builtin' ? 'Built-in' : 'Captured'}
-                  </td>
-                  <td className="py-3 px-4 text-[#525866]">
-                    {tpl.status === 'published' ? 'Published' : 'Draft'}
-                  </td>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1 bg-white border border-[#E4E7EC] p-1 rounded-lg">
+              {(
+                [
+                  { id: 'all', label: `All (${templates.length})` },
+                  { id: 'builtin', label: `Built-in (${templates.length - capturedCount})` },
+                  { id: 'captured', label: `Captured (${capturedCount})` },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSourceFilter(f.id)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                    sourceFilter === f.id
+                      ? 'bg-[#111318] text-white'
+                      : 'text-[#525866] hover:text-[#111318]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={tplQuery}
+                onChange={(e) => setTplQuery(e.target.value)}
+                placeholder="Search templates or tags..."
+                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#E4E7EC] rounded-lg focus:border-[#1D4ED8] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#E4E7EC] rounded-2xl overflow-x-auto shadow-xs">
+            <table className="w-full text-left text-sm min-w-[720px]">
+              <thead className="border-b border-[#E4E7EC] bg-[#FAFBFD] text-xs font-semibold text-[#525866]">
+                <tr>
+                  <th className="py-3.5 px-4">Template</th>
+                  <th className="py-3.5 px-4">Category</th>
+                  <th className="py-3.5 px-4">Source</th>
+                  <th className="py-3.5 px-4">Status</th>
+                  <th className="py-3.5 px-4">Tags</th>
+                  <th className="py-3.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F3F5]">
+                {filteredTemplates.map((tpl) => (
+                  <tr key={tpl.id} className="hover:bg-[#F8FAFC]">
+                    <td className="py-3.5 px-4 font-medium text-[#111318]">
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
+                          style={{ backgroundColor: tpl.accentColor || '#1D4ED8' }}
+                        />
+                        <span>{tpl.name}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-[#525866]">{tpl.categoryName}</td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          tpl.source === 'builtin'
+                            ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                            : 'bg-[#F5F3FF] text-[#7C3AED]'
+                        }`}
+                      >
+                        {tpl.source === 'builtin' ? 'Built-in' : 'Captured'}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          tpl.status === 'published'
+                            ? 'bg-[#ECFDF5] text-[#059669]'
+                            : 'bg-[#FFFBEB] text-[#D97706]'
+                        }`}
+                      >
+                        {tpl.status === 'published' ? 'Published' : 'Draft'}
+                      </span>
+                    </td>
                   <td className="py-3 px-4 text-xs text-[#6B7280] max-w-[220px] truncate">
                     {tpl.tags.join(' · ')}
                   </td>
@@ -275,6 +471,111 @@ export function AdminView({
               ))}
             </tbody>
           </table>
+          </div>
+        </div>
+      )}
+
+      {/* Sites Tab */}
+      {tab === 'sites' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1 bg-white border border-[#E4E7EC] p-1 rounded-lg">
+              {(
+                [
+                  { id: 'all', label: `All (${adminSites.length})` },
+                  { id: 'published', label: `Published (${publishedSitesCount})` },
+                  { id: 'draft', label: `Drafts (${draftSitesCount})` },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSiteStatusFilter(f.id)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                    siteStatusFilter === f.id
+                      ? 'bg-[#111318] text-white'
+                      : 'text-[#525866] hover:text-[#111318]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={siteQuery}
+                onChange={(e) => setSiteQuery(e.target.value)}
+                placeholder="Search sites or owners..."
+                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#E4E7EC] rounded-lg focus:border-[#1D4ED8] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#E4E7EC] rounded-2xl overflow-x-auto shadow-xs">
+            <table className="w-full text-left text-sm min-w-[720px]">
+              <thead className="border-b border-[#E4E7EC] bg-[#FAFBFD] text-xs font-semibold text-[#525866]">
+                <tr>
+                  <th className="py-3.5 px-4">Website</th>
+                  <th className="py-3.5 px-4">Owner</th>
+                  <th className="py-3.5 px-4">Subdomain</th>
+                  <th className="py-3.5 px-4">Status</th>
+                  <th className="py-3.5 px-4">Updated</th>
+                  <th className="py-3.5 px-4 text-right">Live URL</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F3F5]">
+                {filteredSites.map((s) => (
+                  <tr key={s.id} className="hover:bg-[#F8FAFC]">
+                    <td className="py-3.5 px-4 font-medium text-[#111318]">
+                      <div className="flex items-center gap-2">
+                        <Globe className="w-3.5 h-3.5 text-[#6B7280] shrink-0" />
+                        <span>{s.name}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-[#525866]">
+                      <div>{s.ownerName}</div>
+                      {s.ownerEmail && (
+                        <div className="text-[11px] font-mono text-[#6B7280]">{s.ownerEmail}</div>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-xs text-[#525866]">/s/{s.subdomain}</td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          s.status === 'published'
+                            ? 'bg-[#ECFDF5] text-[#059669]'
+                            : 'bg-[#FFFBEB] text-[#D97706]'
+                        }`}
+                      >
+                        {s.status === 'published' ? 'Published' : 'Draft'}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-xs text-[#6B7280] tabular-nums">
+                      {new Date(s.updatedAt).toLocaleDateString()}
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      {s.status === 'published' ? (
+                        <a
+                          href={`/s/${s.subdomain}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:underline"
+                        >
+                          Open
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-xs text-[#94A3B8]">Not published</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

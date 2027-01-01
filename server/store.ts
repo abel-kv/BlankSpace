@@ -510,6 +510,10 @@ class BlankSpaceStore {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
+  listAllSites(): SiteRecord[] {
+    return [...this.db.sites].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
   getSiteById(id: string): SiteRecord | undefined {
     return this.db.sites.find((s) => s.id === id);
   }

@@ -197,6 +197,7 @@ export async function downloadExtensionBundle(apiOrigin: string): Promise<void> 
   <button id="analyze">Analyse Design DNA</button>
   <button id="interactive" class="secondary">Hover &amp; Pick Section on Page</button>
   <button id="pick" class="secondary">Capture Visible Section (1-Click)</button>
+  <button id="fullpage" class="secondary">Capture Full Page</button>
   <label><input type="checkbox" id="placeholders" /> Replace text, images, and logos with placeholders</label>
   <div id="out">Ready. Click a button above to start.</div>
   <script src="popup.js"></script>
@@ -236,30 +237,35 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     `const API_ORIGIN = ${JSON.stringify(apiOrigin)};
 const out = document.getElementById('out');
 
-function extractSectionScript(useInteractiveTarget) {
-  const target = useInteractiveTarget ? window.__blankspacePickedEl : null;
-  let section = target;
+function extractSectionScript(mode) {
+  const target = mode === 'interactive' ? window.__blankspacePickedEl : null;
+  let section = mode === 'fullpage' ? document.body : target;
   if (!section) {
-    const candidates = Array.from(document.querySelectorAll('main section, section, header, footer'));
+    const candidates = Array.from(
+      document.querySelectorAll('main section, section, main, [role="main"], main > div, header, footer'),
+    );
     const vh = window.innerHeight || 800;
     const vw = window.innerWidth || 1200;
-    let bestArea = 0;
+    let bestScore = 0;
     for (const el of candidates) {
       const r = el.getBoundingClientRect();
-      if (r.width < 100 || r.height < 60) continue;
+      if (r.width < 120 || r.height < 80) continue;
       const st = getComputedStyle(el);
       if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') continue;
       const xOverlap = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));
       const yOverlap = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
       const area = xOverlap * yOverlap;
-      if (area > bestArea) {
-        bestArea = area;
+      // Prefer main/section content over thin top nav headers when both are visible
+      const weight = el.tagName === 'HEADER' ? 0.35 : 1;
+      const score = area * weight;
+      if (score > bestScore) {
+        bestScore = score;
         section = el;
       }
     }
   }
   if (!section) {
-    section = document.querySelector('main section, section, header') || document.body;
+    section = document.querySelector('main, [role="main"], main section, section, header') || document.body;
   }
 
   const clone = section.cloneNode(true);
@@ -312,11 +318,17 @@ function extractSectionScript(useInteractiveTarget) {
       const val = cs.getPropertyValue(prop);
       if (!val || val === 'none' || val === 'normal' || val === 'auto' || val === 'rgba(0, 0, 0, 0)') continue;
       if (val === '0px' && prop !== 'top' && prop !== 'right' && prop !== 'bottom' && prop !== 'left' && prop !== 'margin' && prop !== 'padding') continue;
-      if ((prop === 'width' || prop === 'height') && origEl !== section && cs.display === 'block' && !origEl.style[prop]) {
-        if (prop === 'width') continue;
-      }
+      if (origEl === section && (prop === 'width' || prop === 'height')) continue;
+      if (prop === 'width' && origEl !== section && cs.display === 'block' && !origEl.style[prop]) continue;
       if ((prop === 'top' || prop === 'right' || prop === 'bottom' || prop === 'left') && cs.position === 'static') continue;
+      if (prop === 'position' && val === 'fixed') {
+        computedPairs.push('position:relative');
+        continue;
+      }
       computedPairs.push(prop + ':' + val);
+    }
+    if (origEl === section) {
+      computedPairs.push('width:100%', 'max-width:100%', 'box-sizing:border-box');
     }
     if (computedPairs.length > 0) {
       cloneEl.setAttribute('style', computedPairs.join(';') + (existingStyle ? ';' + existingStyle : ''));
@@ -448,7 +460,7 @@ document.getElementById('interactive').addEventListener('click', async () => {
       const onMove = (e) => {
         const el = document.elementFromPoint(e.clientX, e.clientY);
         if (!el || el === overlay) return;
-        const target = el.closest('section, header, footer, article, nav, main > div') || el;
+        const target = el.closest('section, main, [role="main"], header, footer, article, nav, main > div') || el;
         current = target;
         const r = target.getBoundingClientRect();
         overlay.style.left = r.left + 'px';
@@ -474,7 +486,7 @@ document.getElementById('interactive').addEventListener('click', async () => {
         cleanup();
         if (!picked) return;
         window.__blankspacePickedEl = picked;
-        const extract = new Function('return (' + extractFnSource + ')(true)')();
+        const extract = new Function('return (' + extractFnSource + ')("interactive")')();
         delete window.__blankspacePickedEl;
         chrome.runtime.sendMessage({
           type: 'BLANKSPACE_CAPTURE',
@@ -505,14 +517,14 @@ document.getElementById('interactive').addEventListener('click', async () => {
   window.close();
 });
 
-document.getElementById('pick').addEventListener('click', async () => {
+async function runQuickCapture(mode) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
   const replacePlaceholders = document.getElementById('placeholders').checked;
   const [{ result }] = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     func: extractSectionScript,
-    args: [false],
+    args: [mode],
   });
   out.textContent = 'Sending capture to ' + API_ORIGIN + '/api/extension/capture ...';
   try {
@@ -535,7 +547,10 @@ document.getElementById('pick').addEventListener('click', async () => {
   } catch (err) {
     out.textContent = 'Open BlankSpace and sign in first: ' + err.message;
   }
-});`,
+}
+
+document.getElementById('pick').addEventListener('click', () => runQuickCapture('visible'));
+document.getElementById('fullpage').addEventListener('click', () => runQuickCapture('fullpage'));`,
   );
 
   zip.file(

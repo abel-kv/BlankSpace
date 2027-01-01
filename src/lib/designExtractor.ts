@@ -104,25 +104,45 @@ export function extractDesignFromMarkup(
   const hoverStates = Array.from(new Set((rawCss.match(/[^{}]*:hover\s*\{[^}]+\}/gi) || []).map((s) => s.trim()))).slice(0, 5);
 
   // Extract selectable sections (E5)
-  const sectionNodes = Array.from(doc.body.querySelectorAll('header, section, footer'));
+  const sectionNodes = Array.from(doc.body.querySelectorAll('header, main, section, footer'));
   const targetNodes = sectionNodes.length > 0 ? sectionNodes : Array.from(doc.body.children);
-  const sections = targetNodes.slice(0, 8).map((el, idx) => {
-    const heading = el.querySelector('h1, h2, h3, strong');
-    const tag = el.tagName.toLowerCase();
-    const rawLabel = heading?.textContent?.trim() || `${tag.charAt(0).toUpperCase() + tag.slice(1)} ${idx + 1}`;
-    const label = rawLabel.length > 34 ? `${rawLabel.slice(0, 34)}…` : rawLabel;
-    const clone = el.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll('input').forEach((inp) => inp.removeAttribute('value'));
-    const textSummary = (clone.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 90);
-    return {
-      id: `sec-${idx + 1}`,
-      label,
-      tag,
-      html: clone.outerHTML,
+  const detectedSections = targetNodes
+    .map((el, idx) => {
+      const heading = el.querySelector('h1, h2, h3, strong');
+      const tag = el.tagName.toLowerCase();
+      const rawLabel = heading?.textContent?.trim() || `${tag.charAt(0).toUpperCase() + tag.slice(1)} ${idx + 1}`;
+      const label = rawLabel.length > 34 ? `${rawLabel.slice(0, 34)}…` : rawLabel;
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('input').forEach((inp) => inp.removeAttribute('value'));
+      const textSummary = (clone.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+      return {
+        id: `sec-${idx + 1}`,
+        label,
+        tag,
+        html: clone.outerHTML,
+        css: rawCss,
+        textSummary,
+        hasMedia: Boolean(clone.querySelector('img, svg')),
+      };
+    })
+    .filter((s) => s.textSummary.length >= 3 || s.hasMedia)
+    .slice(0, 8)
+    .map(({ hasMedia: _hasMedia, ...rest }) => rest);
+
+  const fullBodyClone = doc.body.cloneNode(true) as HTMLElement;
+  fullBodyClone.querySelectorAll('input').forEach((inp) => inp.removeAttribute('value'));
+  const fullSummary = (fullBodyClone.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+  const sections = [
+    {
+      id: 'sec-full',
+      label: 'Full Page',
+      tag: 'body',
+      html: fullBodyClone.innerHTML,
       css: rawCss,
-      textSummary,
-    };
-  });
+      textSummary: fullSummary || 'Complete extracted page markup',
+    },
+    ...detectedSections,
+  ];
 
   return {
     sourceName,

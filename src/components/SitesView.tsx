@@ -2,13 +2,15 @@ import {
   Clock,
   Download,
   ExternalLink,
+  Globe,
   PenLine,
   Plus,
   RotateCcw,
+  Search,
   Trash2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { apiRequest } from '../lib/api.ts';
 import type { SiteRecord, SiteVersionRecord, UserProfile } from '../shared/types.ts';
 import { ExportModal } from './ExportModal.tsx';
@@ -46,24 +48,83 @@ export function SitesView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [siteQuery, setSiteQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
+
+  const filteredSites = useMemo(() => {
+    const q = siteQuery.trim().toLowerCase();
+    return sites.filter((s) => {
+      if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+      if (!q) return true;
+      return `${s.name} ${s.subdomain} ${s.categoryName || ''}`.toLowerCase().includes(q);
+    });
+  }, [sites, siteQuery, statusFilter]);
+
+  const publishedCount = useMemo(() => sites.filter((s) => s.status === 'published').length, [sites]);
+  const draftCount = sites.length - publishedCount;
 
   if (!user) {
     return (
-      <main className="max-w-[1320px] mx-auto px-4 sm:px-6 py-20">
-        <div className="max-w-lg mx-auto bg-white border border-[#E4E7EC] rounded-xl p-8 text-center space-y-4">
-          <h1 className="font-display text-2xl font-semibold text-[#111318]">
-            Sign in to manage your sites
-          </h1>
-          <p className="text-sm text-[#525866] leading-relaxed">
-            Save drafts, restore earlier versions, publish to a subdomain, and keep captured templates privately linked to your account.
-          </p>
-          <button
-            type="button"
-            onClick={onRequireAuth}
-            className="px-5 py-2.5 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer"
-          >
-            Sign In or Create Account
-          </button>
+      <main className="max-w-[1320px] mx-auto px-4 sm:px-6 py-12">
+        <div
+          className="rounded-2xl border border-[#DCE3EE] overflow-hidden grid lg:grid-cols-12"
+          style={{
+            background:
+              'linear-gradient(135deg, #EEF4FF 0%, #FFFFFF 55%, #ECFDF5 100%)',
+          }}
+        >
+          <div className="lg:col-span-6 p-8 sm:p-12 flex flex-col justify-center space-y-5">
+            <span className="inline-flex w-fit items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#DBEAFE] text-xs font-semibold text-[#1D4ED8]">
+              <Globe className="w-3.5 h-3.5" />
+              Site Workspace &amp; Hosting
+            </span>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#111318] leading-tight">
+              Sign in to manage, version, and publish your sites.
+            </h1>
+            <p className="text-sm sm:text-base text-[#525866] leading-relaxed">
+              Save drafts independently from source templates, restore earlier snapshots, publish to a subdomain, or deploy straight to GitHub Pages, Netlify, and Vercel.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={onRequireAuth}
+                className="px-5 py-3 text-sm font-semibold text-white rounded-lg cursor-pointer shadow-sm hover:opacity-95 transition-opacity"
+                style={{
+                  background: 'linear-gradient(135deg, #1D4ED8 0%, #4F46E5 100%)',
+                }}
+              >
+                Sign In or Create Account
+              </button>
+              <button
+                type="button"
+                onClick={onBrowseTemplates}
+                className="px-4 py-3 text-sm font-semibold text-[#111318] bg-white border border-[#CBD2DC] hover:border-[#1D4ED8] rounded-lg cursor-pointer transition-colors"
+              >
+                Browse Templates
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 p-6 sm:p-10 bg-[#0F172A] text-white grid sm:grid-cols-2 gap-4">
+            {[
+              { title: 'Version Snapshots', desc: 'Restore any earlier saved state in one click.', dot: '#60A5FA' },
+              { title: 'Subdomain Hosting', desc: 'Instant live preview URLs with CSP security.', dot: '#34D399' },
+              { title: 'Multi-Page Sync', desc: 'Shared headers, footers, and Brand Kit tokens.', dot: '#A78BFA' },
+              { title: 'Static Host Export', desc: 'Download ZIP or push to GitHub, Netlify & Vercel.', dot: '#FBBF24' },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2"
+              >
+                <span
+                  className="inline-block w-2 h-2 rounded-full"
+                  style={{ backgroundColor: item.dot }}
+                />
+                <div className="font-display text-sm font-bold text-white">{item.title}</div>
+                <p className="text-xs text-[#94A3B8] leading-relaxed">{item.desc}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </main>
     );
@@ -110,8 +171,17 @@ export function SitesView({
 
   return (
     <main className="max-w-[1320px] mx-auto px-4 sm:px-6 py-10 space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#E4E7EC]">
+      <div
+        className="flex flex-wrap items-end justify-between gap-4 p-6 rounded-2xl border border-[#DCE3EE]"
+        style={{
+          background:
+            'linear-gradient(135deg, #EEF4FF 0%, #FFFFFF 55%, #ECFDF5 100%)',
+        }}
+      >
         <div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#1D4ED8] mb-1">
+            Workspace
+          </span>
           <h1 className="font-display text-3xl font-bold text-[#111318]">
             My Sites
           </h1>
@@ -124,20 +194,61 @@ export function SitesView({
           <button
             type="button"
             onClick={onBrowseTemplates}
-            className="px-4 py-2 text-sm font-medium text-[#111318] bg-white border border-[#CBD2DC] hover:bg-[#F1F3F5] rounded-lg cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 text-sm font-medium text-[#111318] bg-white border border-[#CBD2DC] hover:border-[#1D4ED8] hover:text-[#1D4ED8] rounded-lg cursor-pointer whitespace-nowrap transition-colors"
           >
             Browse Templates
           </button>
           <button
             type="button"
             onClick={onCreateBlank}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white rounded-lg cursor-pointer whitespace-nowrap shadow-xs hover:opacity-95 transition-all"
+            style={{
+              background: 'linear-gradient(135deg, #1D4ED8 0%, #4F46E5 100%)',
+            }}
           >
             <Plus className="w-4 h-4" />
             New Blank Site
           </button>
         </div>
       </div>
+
+      {sites.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 bg-[#F1F5F9] p-1 rounded-lg">
+            {(
+              [
+                { id: 'all', label: `All (${sites.length})` },
+                { id: 'published', label: `Published (${publishedCount})` },
+                { id: 'draft', label: `Drafts (${draftCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
+                  statusFilter === tab.id
+                    ? 'bg-white text-[#111318] shadow-xs'
+                    : 'text-[#525866] hover:text-[#111318]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={siteQuery}
+              onChange={(e) => setSiteQuery(e.target.value)}
+              placeholder="Filter your sites..."
+              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#E4E7EC] rounded-lg focus:border-[#1D4ED8] focus:outline-none"
+            />
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -168,10 +279,10 @@ export function SitesView({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {sites.map((site) => (
+          {filteredSites.map((site) => (
             <article
               key={site.id}
-              className="bg-white border border-[#E4E7EC] rounded-xl overflow-hidden flex flex-col"
+              className="group bg-white border border-[#E4E7EC] hover:border-[#93C5FD] rounded-xl overflow-hidden flex flex-col transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_36px_-24px_rgba(17,19,24,0.22)]"
             >
               <TemplateThumb
                 title={site.name}

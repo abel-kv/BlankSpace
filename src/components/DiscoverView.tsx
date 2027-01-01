@@ -92,11 +92,18 @@ export function DiscoverView({
   return (
     <main className="max-w-[1320px] mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-12">
       {/* Hero section — focused single proposition + direct workflow */}
-      <section className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-end pb-10 border-b border-[#E4E7EC]">
+      <section
+        className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-end p-6 sm:p-8 rounded-2xl border border-[#DCE3EE]"
+        style={{
+          background:
+            'linear-gradient(135deg, #EEF4FF 0%, #FFFFFF 52%, #F3EFFF 100%)',
+        }}
+      >
         <div className="lg:col-span-7 space-y-4">
-          <p className="text-sm font-medium text-[#1D4ED8]">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 border border-[#DBEAFE] text-xs font-semibold text-[#1D4ED8]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#1D4ED8]" />
             BlankSpace Studio
-          </p>
+          </div>
           <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#111318] leading-[1.06] max-w-2xl">
             Pick a template that fits your work, edit visually, and publish fast.
           </h1>
@@ -109,14 +116,14 @@ export function DiscoverView({
         <div className="lg:col-span-5">
           <form
             onSubmit={handleAiSubmit}
-            className="bg-white border border-[#E4E7EC] rounded-xl p-5 space-y-3"
+            className="bg-white/95 backdrop-blur-xs border border-[#DCE3EE] rounded-xl p-5 space-y-3 shadow-[0_14px_34px_-24px_rgba(29,78,216,0.35)]"
           >
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="ai-describe"
                 className="text-sm font-semibold text-[#111318] inline-flex items-center gap-1.5"
               >
-                <Sparkles className="w-4 h-4 text-[#1D4ED8]" />
+                <Sparkles className="w-4 h-4 text-[#4F46E5]" />
                 Describe your site
               </label>
               <button
@@ -135,6 +142,23 @@ export function DiscoverView({
               placeholder="Example: A calm physio clinic with appointment booking, practitioner bios, and hours."
               className="w-full px-3.5 py-2.5 text-sm border border-[#CBD2DC] rounded-lg bg-[#F8F9FA] focus:bg-white focus:border-[#1D4ED8] focus:outline-none resize-none"
             />
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'Developer portfolio',
+                'SaaS with pricing',
+                'Physio clinic booking',
+                'Artisan bakery',
+              ].map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => setAiPrompt(sample)}
+                  className="px-2 py-0.5 text-[11px] font-medium rounded-md bg-[#F1F5F9] hover:bg-[#EFF6FF] text-[#475569] hover:text-[#1D4ED8] border border-transparent hover:border-[#BFDBFE] transition-colors cursor-pointer"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
             {aiError && (
               <p className="text-xs text-[#B91C1C] leading-snug">{aiError}</p>
             )}
@@ -145,7 +169,10 @@ export function DiscoverView({
               <button
                 type="submit"
                 disabled={aiBusy}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-xs hover:opacity-95"
+                style={{
+                  background: 'linear-gradient(135deg, #1D4ED8 0%, #4F46E5 100%)',
+                }}
               >
                 {aiBusy ? 'Ranking…' : 'Recommend'}
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -187,6 +214,40 @@ export function DiscoverView({
               <span className="hidden sm:inline">{showFilters ? 'Hide Filters' : 'Filters'}</span>
             </button>
           </div>
+        </div>
+
+        {/* Interactive Quick-Switch Work Area Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => onWorkAreaChange('')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              !workArea
+                ? 'bg-[#111318] text-white shadow-xs'
+                : 'bg-white text-[#525866] border border-[#E4E7EC] hover:border-[#93C5FD] hover:text-[#1D4ED8]'
+            }`}
+          >
+            All Areas ({totalCount || visibleTemplates.length})
+          </button>
+          {WORK_AREAS.map((area) => {
+            const active = workArea.toLowerCase() === area.toLowerCase();
+            const count = areaCounts[area] ?? 0;
+            return (
+              <button
+                key={area}
+                type="button"
+                onClick={() => onWorkAreaChange(active ? '' : area)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#1D4ED8] text-white shadow-xs'
+                    : 'bg-white text-[#525866] border border-[#E4E7EC] hover:border-[#93C5FD] hover:text-[#1D4ED8]'
+                }`}
+              >
+                {area}
+                {count > 0 && <span className="ml-1.5 opacity-75 font-mono">{count}</span>}
+              </button>
+            );
+          })}
         </div>
 
         {showFilters && (
@@ -355,7 +416,7 @@ export function DiscoverView({
             {visibleTemplates.map((tpl) => (
               <article
                 key={tpl.id}
-                className="group bg-white border border-[#E4E7EC] hover:border-[#CBD2DC] rounded-xl overflow-hidden flex flex-col transition-colors"
+                className="group bg-white border border-[#E4E7EC] hover:border-[#93C5FD] rounded-xl overflow-hidden flex flex-col transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-24px_rgba(17,19,24,0.22)]"
               >
                 <button
                   type="button"
@@ -363,6 +424,16 @@ export function DiscoverView({
                   className="block text-left w-full cursor-pointer relative overflow-hidden"
                   aria-label={`Preview ${tpl.name}`}
                 >
+                  <div className="bg-[#FAFBFD] border-b border-[#E4E7EC] px-3 py-1.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#E4E7EC] group-hover:bg-[#F87171] transition-colors" />
+                      <span className="w-2 h-2 rounded-full bg-[#E4E7EC] group-hover:bg-[#FBBF24] transition-colors" />
+                      <span className="w-2 h-2 rounded-full bg-[#E4E7EC] group-hover:bg-[#34D399] transition-colors" />
+                    </div>
+                    <span className="font-mono text-[10px] text-[#6B7280] truncate">
+                      {tpl.slug}.html
+                    </span>
+                  </div>
                   <TemplateThumb title={tpl.name} html={tpl.html} css={tpl.css} />
                 </button>
 
